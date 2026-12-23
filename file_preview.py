@@ -3,7 +3,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
-import pymupdf
+import pypdfium2 as pdfium
 import rarfile
 from PIL import Image, ImageOps
 
@@ -69,16 +69,24 @@ def load_preview(path: Path):
     if suffix in {".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm"}:
         return office_text(path)
     if suffix == ".pdf":
-        with pymupdf.open(path) as document:
-            if document.needs_pass:
+        try:
+            with pdfium.PdfDocument(path) as document:
+                page_count = len(document)
+                if not page_count:
+                    return Preview("PDF · 没有可显示的页面")
+                page = document[0]
+                width, height = page.get_size()
+                scale = min(1.8, 600 / width, 740 / height)
+                bitmap = page.render(scale=scale, draw_annots=False)
+                try:
+                    image = bitmap.to_pil().copy()
+                finally:
+                    bitmap.close()
+                return Preview(f"PDF · 第 1 页 / 共 {page_count} 页", image=image)
+        except pdfium.PdfiumError as error:
+            if error.err_code == pdfium.raw.FPDF_ERR_PASSWORD:
                 return Preview("PDF · 文件已加密", "双击文件可在默认阅读器中输入密码。")
-            if not document.page_count:
-                return Preview("PDF · 没有可显示的页面")
-            page = document[0]
-            scale = min(1.8, 600 / page.rect.width, 740 / page.rect.height)
-            pixels = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False, annots=False)
-            image = Image.frombytes("RGB", (pixels.width, pixels.height), pixels.samples)
-            return Preview(f"PDF · 第 1 页 / 共 {document.page_count} 页", image=image)
+            raise
     if suffix in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif"}:
         with Image.open(path) as original:
             if original.width * original.height > 45_000_000:
