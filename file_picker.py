@@ -19,7 +19,7 @@ from drop_import import DropImportDialog, transfer_files
 from file_icons import PickerIcons
 from file_index import (
     CATEGORIES, EXTENSIONS, PROGRAM_SUFFIXES, SCREENSHOTS, CategoryRule, default_folders, entry_sort_key, file_entry,
-    in_scope, is_blocked, make_zip, read_index, save_index, scan,
+    in_scope, is_blocked, make_zip, read_index, save_index, scan, screenshot_folder,
 )
 from file_preview import load_preview
 from file_watch import FileChanges, reconcile
@@ -125,6 +125,8 @@ class FilePicker:
         self.restart_watches()
         self.refresh(use_cache=True)
         root.after(250, self.poll_changes)
+        if screenshot_folder() not in self.watch.folders:
+            root.after(2000, self.watch_for_screenshot_folder)
         root.bind("<Destroy>", self.stop_watches, add="+")
 
     def load_folders(self):
@@ -160,7 +162,11 @@ class FilePicker:
 
     @property
     def scope_folders(self):
-        return list(dict.fromkeys([*self.folders, *(rule.directory for rule in self.rules if rule.directory is not None)]))
+        folders = [*self.folders, *(rule.directory for rule in self.rules if rule.directory is not None)]
+        screenshots = screenshot_folder()
+        if self.allowed_direct(screenshots) and screenshots.is_dir():
+            folders.append(screenshots)
+        return list(dict.fromkeys(folders))
 
     @property
     def direct_files(self):
@@ -436,7 +442,9 @@ class FilePicker:
         dialog.grab_set()
         panel = ttk.Frame(dialog, padding=16)
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="排除目录对扫描目录和文件夹分类都生效。", foreground=MUTED).pack(anchor="w")
+        ttk.Label(panel, text=f"系统截图目录（自动扫描）：{screenshot_folder()}", foreground=MUTED,
+                  wraplength=520).pack(anchor="w")
+        ttk.Label(panel, text="排除目录同时适用于系统截图目录和文件夹分类。", foreground=MUTED).pack(anchor="w")
 
         def add(paths):
             choice = filedialog.askdirectory(parent=dialog)
@@ -670,6 +678,16 @@ class FilePicker:
             if self.drop_target is not None:
                 self.drop_target.close()
             self.watch.close()
+
+    def watch_for_screenshot_folder(self):
+        screenshots = screenshot_folder()
+        if screenshots in self.watch.folders:
+            return
+        if screenshots not in self.scope_folders:
+            self.root.after(2000, self.watch_for_screenshot_folder)
+            return
+        self.restart_watches()
+        self.watch.request_directories([screenshots])
 
     def poll_changes(self):
         if not self.import_busy and not self.root.grab_current() and not self.incoming_files.empty():

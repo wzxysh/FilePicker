@@ -29,6 +29,7 @@ TYMED_HGLOBAL = 1
 GMEM_MOVEABLE = 2
 DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = -4
 SPI_GETWORKAREA = 0x0030
+KF_FLAG_DONT_VERIFY = 0x4000
 LCMAP_SORTKEY = 0x400
 NORM_IGNORECASE = 1
 OAIF_EXEC = 4
@@ -47,6 +48,8 @@ ole.OleInitialize.argtypes = [PVOID]
 ole.OleInitialize.restype = HRESULT
 ole.OleUninitialize.argtypes = []
 ole.OleUninitialize.restype = None
+ole.CoTaskMemFree.argtypes = [PVOID]
+ole.CoTaskMemFree.restype = None
 ole.DoDragDrop.argtypes = [PVOID, PVOID, win.DWORD, ct.POINTER(win.DWORD)]
 ole.DoDragDrop.restype = HRESULT
 ole.RegisterDragDrop.argtypes = [win.HWND, PVOID]
@@ -55,6 +58,8 @@ ole.RevokeDragDrop.argtypes = [win.HWND]
 ole.RevokeDragDrop.restype = HRESULT
 shell.DragQueryFileW.argtypes = [PVOID, win.UINT, win.LPWSTR, win.UINT]
 shell.DragQueryFileW.restype = win.UINT
+shell.SHGetKnownFolderPath.argtypes = [ct.POINTER(GUID), win.DWORD, win.HANDLE, ct.POINTER(PVOID)]
+shell.SHGetKnownFolderPath.restype = HRESULT
 user.ReleaseCapture.argtypes = []
 user.ReleaseCapture.restype = win.BOOL
 shell.SHCreateDataObject.argtypes = [PVOID, win.UINT, ct.POINTER(PVOID), PVOID, ct.POINTER(GUID), ct.POINTER(PVOID)]
@@ -110,6 +115,19 @@ def primary_work_area():
     if user.SystemParametersInfoW(SPI_GETWORKAREA, 0, ct.byref(bounds), 0):
         return bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top
     return None
+
+
+def known_folder_path(folder_id):
+    identifier = GUID.from_buffer_copy(UUID(folder_id).bytes_le)
+    address = PVOID()
+    try:
+        result = shell.SHGetKnownFolderPath(ct.byref(identifier), KF_FLAG_DONT_VERIFY, None, ct.byref(address))
+        if result >= 0 and address:
+            return Path(ct.wstring_at(address.value))
+        return None
+    finally:
+        if address:
+            ole.CoTaskMemFree(address)
 
 
 @lru_cache(maxsize=262144)

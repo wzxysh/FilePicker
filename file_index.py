@@ -8,6 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from windows_integration import known_folder_path
 
 CATEGORIES = {
     "Word": ".doc .docx .docm .wps .rtf .odt",
@@ -99,26 +100,15 @@ SHELL_FOLDERS = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell 
 
 @lru_cache(maxsize=1)
 def screenshot_folder():
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SHELL_FOLDERS) as key:
-            value, _ = winreg.QueryValueEx(key, "{B7BEDE81-DF94-4682-A7D8-57A52620B86F}")
-        return Path(os.path.expandvars(value))
-    except OSError:
-        try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, SHELL_FOLDERS) as key:
-                value, _ = winreg.QueryValueEx(key, "My Pictures")
-            return Path(os.path.expandvars(value)) / "Screenshots"
-        except OSError:
-            return Path.home() / "Pictures" / "Screenshots"
+    screenshots = known_folder_path("b7bede81-df94-4682-a7d8-57a52620b86f")
+    if screenshots is not None:
+        return screenshots
+    pictures = known_folder_path("33e28130-4e1e-4676-835a-98395c3bc3bb")
+    return (pictures or Path.home() / "Pictures") / "Screenshots"
 
 
 def is_screenshot(path):
-    name = path.stem.casefold()
-    return (
-        name.startswith(("screenshot", "screen shot", "screen capture", "snipaste_", "屏幕截图", "截图", "微信截图", "qq截图"))
-        or any(part.casefold() in {"screenshots", "screen shots", "屏幕截图", "截图"} for part in path.parts[:-1])
-        or path.is_relative_to(screenshot_folder())
-    )
+    return path.is_relative_to(screenshot_folder())
 
 
 def default_folders():
@@ -136,11 +126,6 @@ def default_folders():
             path = Path.home() / folder
         if path.is_dir() and path not in folders:
             folders.append(path)
-    pictures = screenshot_folder()
-    if not pictures.is_dir():
-        pictures = pictures.parent
-    if pictures.is_dir() and not any(pictures.is_relative_to(folder) for folder in folders):
-        folders.append(pictures)
     return folders
 
 
